@@ -52,6 +52,9 @@ private:
     uint32 _killSamples = 0;
     uint32 _wipeSamples = 0;
     uint32 _wipeGoneSamples = 0;
+    // 「全员在一小段窗口内相继阵亡」的连续采样数：playerbots 的 bot 死后约 2 秒即复活，
+    // all_of(isDead) 抓不到真团灭，改用死亡时间窗（见 Tick 内注释）。
+    uint32 _wipeClusterSamples = 0;
     uint32 _surrenderSamples = 0;
     uint32 _timeoutSamples = 0;
     uint32 _abortSamples = 0;

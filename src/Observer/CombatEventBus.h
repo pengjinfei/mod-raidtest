@@ -49,6 +49,18 @@ public:
     void TrackUnit(ObjectGuid const& guid) { _observedGuids.insert(guid); }
     bool DeathSeen(ObjectGuid const& guid) const { return _deadGuids.count(guid) != 0; }
 
+    // 该单位在本次 attempt 内**首次**阵亡的相对时刻；没死过返回 nullopt。
+    // AttemptObserver 用它判「全员在一小段窗口内相继阵亡」= 团灭：playerbots 的 bot
+    // 死后约 2 秒就在墓地复活（run2320：310s 全员阵亡，315s 已经 alive=1/5），
+    // 「同一 tick 全员 isDead()」这个状态几乎从不存在，只有按时间窗口才抓得住。
+    std::optional<uint32> FirstDeathRelMs(ObjectGuid const& guid) const
+    {
+        auto const found = _firstDeathRelMs.find(guid);
+        if (found == _firstDeathRelMs.end())
+            return std::nullopt;
+        return found->second;
+    }
+
     // 换绑本次 attempt 的 boss（副本复位后核心重新生成的是新对象、新 GUID）。
     // 清怪期间 boss 脱战被 DespawnOnEvade 下线、稍后按原 spawn 重生时，
     // AttemptRunner 会重新寻址 ctx.bossGuid；总线这边也必须跟着换，否则
@@ -122,6 +134,7 @@ private:
     bool _active{false};
     std::unordered_set<ObjectGuid> _observedGuids;
     std::unordered_set<ObjectGuid> _deadGuids;
+    std::unordered_map<ObjectGuid, uint32> _firstDeathRelMs;  // 成员首次阵亡时刻（团灭窗口判据）
     std::unordered_map<ObjectGuid, uint32> _lastHealRelMs;
     uint32 _attemptId{0};
     uint32 _bossEntry{0};

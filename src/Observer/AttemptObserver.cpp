@@ -23,6 +23,9 @@ namespace
 {
     // 三次采样守卫：终态条件需连续 3 个世界 tick 成立才提交。
     constexpr uint32 kSampleConfirmTicks = 3;
+    // 团灭窗口：全员在这么短的时间内相继阵亡即判 wipe。取值依据见 Tick 内「团灭窗口判据」
+    // 的实测段（wipe 场中位 31s、kill 场最小 735s，60s 落在空档里）。
+    constexpr uint32 kWipeClusterMs = 60000;
     // 卡壳判定窗口：boss 存在但脱离战斗且全团存活连续 N 个采样 → aborted。
     constexpr uint32 kStuckAbortTicks = 40;   // ~4-8s（名义世界 tick 100ms）
     // 脚本事件停滞窗口：Tribunal 小怪最长 32 秒一波且全区域入战，进行中的事件不会让
@@ -47,6 +50,7 @@ void AttemptObserver::Reset()
     _killSamples = 0;
     _wipeSamples = 0;
     _wipeGoneSamples = 0;
+    _wipeClusterSamples = 0;
     _surrenderSamples = 0;
     _timeoutSamples = 0;
     _abortSamples = 0;
@@ -621,6 +625,33 @@ AttemptResult AttemptObserver::Tick(RunContext& ctx, uint32 diff)
                     CombatEventBus::instance().Push(observed);
                 }
             }
+        // 队伍阶段（只读，1 Hz）：给每条 `pos:`/`resource:` 采样一个「此刻队伍处于什么阶段」的标签。
+        // 2026-10-11/12 的教训：分析里反复把「全灭之后、bot 已自动复活并跑去墓地」的那段快照当成战斗
+        // 快照，于是把「复活期间承伤 90k、治疗 12k」读成「治疗跟不上」，一天里同一个错犯了 7 次。
+        // 根因是观察层根本没有阶段信号：AttemptRunner 的 wipe 判定要求 `none_of(IsAlive)`，而 bot 死后
+        // 释放灵魂的速度很快，那「全灭的一瞬」经常被跳过，所以 run 还能再记一两分钟才收尾。
+        // 这里只回读现成的 IsAlive/IsInCombat，不驱动任何行为；逐秒输出让查库时能一句话圈出战斗窗口。
+        {
+            size_t aliveCount = 0;
+            size_t inCombatCount = 0;
+            for (Player* stageMember : ctx.bots)
+            {
+                if (!stageMember)
+                    continue;
+                if (stageMember->IsAlive())
+                    ++aliveCount;
+                if (stageMember->IsAlive() && stageMember->IsInCombat())
+                    ++inCombatCount;
+            }
+            char const* stage = aliveCount == 0 ? "all_dead" : inCombatCount == 0 ? "out_of_combat" : "fighting";
+            CombatEvent team;
+            team.type = CombatEventType::State;
+            team.source = ctx.bots.empty() || !ctx.bots.front() ? ObjectGuid::Empty : ctx.bots.front()->GetGUID();
+            team.value = static_cast<int32>(inCombatCount);
+            team.detail = Acore::StringFormat("team_stage:{} alive={}/{} in_combat={}", stage, aliveCount,
+                                              ctx.bots.size(), inCombatCount);
+            CombatEventBus::instance().Push(team);
+        }
         for (Player* member : ctx.bots)
         {
             if (!member || !member->IsInWorld())
@@ -995,6 +1026,55 @@ AttemptResult AttemptObserver::Tick(RunContext& ctx, uint32 diff)
     }
     else
         _wipeGoneSamples = 0;
+
+    // 团灭窗口判据（用户口径：「5 人都死了就该判团灭，不是跑尸体」）。
+    // playerbots 的 bot 死后约 2 秒就在墓地复活 ——「同一 tick 全员 isDead()」只存在
+    // 一两秒，上面的 allDead 因而几乎永不成立，真团灭被让给 route stalled 一类的中止。
+    // run2320：310–313s 五人相继阵亡，315s 已经 alive=1/5；队伍跑尸回来后又在原地磨了
+    // 450 秒，最后以 aborted "route stalled at 84 yd" 收场。run2272 同型。
+    // 改成按窗口判：全员都在本次 attempt 内死过、且首末死亡间隔 <= kWipeClusterMs。
+    // 阈值实测（2026-10-06 起 315 场，取 raidtest_events 里成员（actor_entry=0）的 death
+    // 事件，算「凑齐 5 个不同成员的最小时间窗」）：
+    //   wipe 场：97 次全员死亡，最小同死窗口中位 31s、p25 22s、min 1s；
+    //   kill 场：只有 2 次全员死过，最小同死窗口 735s / 1723s。
+    // 60s 落在 [17s, 735s] 那段空档里 —— 对 65 场 kill 零误伤，同时把 3 场被记成
+    // aborted 的真团灭（窗口 3s / 11s / 17s）收回成 wipe。
+    if (!allDead && !ctx.bots.empty())
+    {
+        bool everyMemberDied = true;
+        bool haveFirst = false;
+        uint32 clusterFirst = 0, clusterLast = 0;
+        for (Player* bot : ctx.bots)
+        {
+            std::optional<uint32> const died =
+                bot ? CombatEventBus::instance().FirstDeathRelMs(bot->GetGUID()) : std::nullopt;
+            if (!died)
+            {
+                everyMemberDied = false;
+                break;
+            }
+            if (!haveFirst || *died < clusterFirst)
+            {
+                clusterFirst = *died;
+                haveFirst = true;
+            }
+            if (*died > clusterLast)
+                clusterLast = *died;
+        }
+        if (everyMemberDied && clusterLast - clusterFirst <= kWipeClusterMs)
+        {
+            if (++_wipeClusterSamples >= kSampleConfirmTicks)
+            {
+                LOG_INFO("raidtest",
+                    "AttemptObserver: wipe confirmed (all {} member(s) died within {}ms window, limit {}ms)",
+                    ctx.bots.size(), clusterLast - clusterFirst, kWipeClusterMs);
+                ctx.notes = "all members died within a short window";
+                return AttemptResult::Wipe;
+            }
+        }
+        else
+            _wipeClusterSamples = 0;
+    }
 
     if (ctx.attemptTimeoutMs && ctx.attemptElapsedMs >= ctx.attemptTimeoutMs)
     {

@@ -272,6 +272,7 @@ void CombatEventBus::StartAttempt(uint32 attemptId, std::vector<ObjectGuid> cons
     _bossEntry = bossEntry;
     _observedGuids.clear();
     _deadGuids.clear();
+    _firstDeathRelMs.clear();
     _lastHealRelMs.clear();
     _botGuids.clear();
     _botGuids.insert(botGuids.begin(), botGuids.end());
@@ -317,6 +318,7 @@ void CombatEventBus::EndAttempt()
     _bossEntry = 0;
     _observedGuids.clear();
     _deadGuids.clear();
+    _firstDeathRelMs.clear();
     _lastHealRelMs.clear();
     _botGuids.clear();
 }
@@ -340,7 +342,12 @@ void CombatEventBus::Push(CombatEvent const& event)
     // 暂时找不到」误当成「boss 已击杀」（AttemptObserver 以此区分 kill 与
     // evade/reset/瞬时失效）。
     if (event.type == CombatEventType::Death)
+    {
         _deadGuids.insert(event.source);
+        // emplace 只记第一次：「团灭窗口」量的是全员**相继**阵亡的首末间隔，
+        // 同一成员后来的重复死亡（复活后再死）不能把这窗口重新撑开。
+        _firstDeathRelMs.emplace(event.source, RelMs());
+    }
     if (event.type == CombatEventType::Death && event.source == _bossGuid)
         _bossDeathSeen = true;
 

@@ -1594,6 +1594,26 @@ void AttemptRunner::TickRouteRun(RunContext& ctx, uint32 diff)
     else if ((_routeStallMs += diff) >= kRouteStallMs)
     {
         DumpCombatHolders(ctx, tank, "stall_abort");
+        // 领队已经不在局里了（死了，或已被传出副本去灵魂医者处复活）—— 这局结束了，是团灭不是「卡住」。
+        // 原来两种混成同一个 aborted: route stalled，把一个已经打完的局记成流程故障。
+        // 2026-10-12 实测 realm6 run2436：4/5 阵亡、650 s 被 teleport 到达拉然(571)，此后 510 秒坐标
+        // 逐位不变（零位移 = 不会自己走回来）；全天 16 场「有人被传出副本」的场次里 3 场是这种误记
+        // （realm1 run2429、realm3 run2441、realm6 run2436，三条的中止点 tank 坐标都是达拉然）。
+        // 位置仍在副本内的真卡死不受影响（realm2 run2431 @963、realm1 run2433 @963、realm5 run2408 @697）。
+        uint32 const scenarioMap = ctx.scenario ? ctx.scenario->GetMapId() : 0;
+        bool const leaderGone = !tank->IsAlive() ||
+            (scenarioMap && (!tank->IsInWorld() || tank->GetMapId() != scenarioMap));
+        if (leaderGone)
+        {
+            LOG_INFO("raidtest",
+                "AttemptRunner: leader {} gone (alive={} map={} scenario_map={}) - wipe, not a stall at {:.0f} yd",
+                tank->GetName(), tank->IsAlive() ? "yes" : "no", tank->GetMapId(), scenarioMap, _routeProgress);
+            _result = AttemptResult::Wipe;
+            _notes = "leader dead or outside the instance, route progress frozen";
+            _stage = Stage::Done;
+            ClearHeldPullContext();
+            return;
+        }
         Abort(Acore::StringFormat("route stalled at {:.0f} yd (tank at {:.1f},{:.1f},{:.1f})", _routeProgress,
             tank->GetPositionX(), tank->GetPositionY(), tank->GetPositionZ()));
         return;
