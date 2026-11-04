@@ -38,7 +38,7 @@ bool RosterLogin::IsReadyForGroup(Player* player)
     // forming a new raid, otherwise the stale leave request removes the new membership.
     return player && player->IsInWorld() && !player->IsBeingTeleported() &&
         sRandomPlayerbotMgr.GetPlayerBot(player->GetGUID()) == player && GET_PLAYERBOT_AI(player) &&
-        player->GetSession() && player->GetSession()->GetPacketQueue().empty();
+        player->GetSession() && !player->GetSession()->HasQueuedPackets();
 }
 
 bool RosterLogin::AllLoggedIn(std::vector<ObjectGuid> const& guids)

@@ -459,7 +459,7 @@ AttemptResult AttemptObserver::Tick(RunContext& ctx, uint32 diff)
                     curer->IsWithinLOS(afflicted->GetPositionX(), afflicted->GetPositionY(),
                                        afflicted->GetPositionZ()),
                     curer->GetDistance(afflicted),
-                    sPlayerbotAIConfig.spellDistance * 2.0f);
+                    sPlayerbotAIConfig.SpellDistance * 2.0f);
                 CombatEventBus::instance().Push(state);
 
                 // 解咒者当前的引擎决策日志（需 AiPlayerbot.LogInGroupOnly = 0）。

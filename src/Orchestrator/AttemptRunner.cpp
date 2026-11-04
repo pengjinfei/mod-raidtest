@@ -1337,7 +1337,7 @@ void AttemptRunner::Tick(RunContext& ctx, uint32 diff)
             // 喝水阈值（LowMana=15）未触发时无限等待，并把可正常进入下一场战斗的
             // 队伍误记为框架失败；这里不恢复资源、不施放技能，只判定原生 AI 认可的
             // 出战状态。
-            float const readyPct = static_cast<float>(sPlayerbotAIConfig.mediumHealth);
+            float const readyPct = static_cast<float>(sPlayerbotAIConfig.MediumHealth);
             if (bot->IsInCombat() || bot->GetHealthPct() < readyPct ||
                 (bot->GetMaxPower(POWER_MANA) && bot->GetPowerPct(POWER_MANA) < readyPct))
             {
@@ -3369,7 +3369,7 @@ void AttemptRunner::TickPrerequisites(RunContext& ctx, uint32 diff)
         }
         _prereqBossRecoveryMs += diff;
         bool ready = true;
-        float const readyPct = static_cast<float>(sPlayerbotAIConfig.mediumHealth);
+        float const readyPct = static_cast<float>(sPlayerbotAIConfig.MediumHealth);
         for (Player* bot : ctx.bots)
             if (bot && bot->IsAlive() &&
                 (bot->IsInCombat() || bot->GetHealthPct() < readyPct ||

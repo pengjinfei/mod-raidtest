@@ -327,7 +327,7 @@ CreatedChar RosterBuilder::CreateCharacter(RosterSlot const& slot, std::string c
         }
 
         session = new WorldSession(accountId, "", 0x0, nullptr, SEC_PLAYER,
-            EXPANSION_WRATH_OF_THE_LICH_KING, time_t(0), LOCALE_enUS, 0, false, false, 0, true);
+            EXPANSION_WRATH_OF_THE_LICH_KING, time_t(0), LOCALE_enUS, 0, false, false, 0);
 
         player = new Player(session);
         player->GetMotionMaster()->Initialize();
@@ -534,7 +534,7 @@ uint32 RosterBuilder::EquipBlueprintItems(Player* bot, RosterSlot const& slot)
         uint16 dest = 0;
 
         // 探针物品走 core 装配可行性检查（等价 mod-playerbots PlayerbotFactory::CanEquipUnseenItem）
-        Item* probe = Item::CreateItem(itemId, 1, bot, false, 0, true);
+        Item* probe = Item::CreateItem(itemId, 1, bot);
         if (!probe)
         {
             LOG_WARN("raidtest", "RosterBuilder: cannot instantiate blueprint item {} for '{}'",
@@ -806,7 +806,7 @@ uint32 RosterBuilder::EquipBisItems(Player* bot, RosterSlot const& slot)
 
         // 与蓝图件同一套装配可行性校验（CanEquipItem）；失败落回工厂件（该槽不动）。
         uint16 dest = 0;
-        Item* probe = Item::CreateItem(itemId, 1, bot, false, 0, true);
+        Item* probe = Item::CreateItem(itemId, 1, bot);
         if (!probe)
         {
             LOG_WARN("raidtest", "RosterBuilder: cannot instantiate BIS item {} for '{}'",
@@ -1014,7 +1014,7 @@ bool RosterBuilder::ValidateAndSnapshot(Player* bot, RosterSlot const& slot, uin
     if (bot->GetLevel() != 80 || bot->getClass() != GetClassId(slot.charClass))
         reject("level/class mismatch");
     PlayerbotAI* ai = GET_PLAYERBOT_AI(bot);
-    uint32 const cheats = uint32(sPlayerbotAIConfig.botCheatMask) | (ai ? uint32(ai->GetCheat()) : 0);
+    uint32 const cheats = uint32(sPlayerbotAIConfig.BotCheatMask) | (ai ? uint32(ai->GetCheat()) : 0);
     snapshot << "effective_cheats\t" << cheats << "\ndefense_skill\t" << bot->GetDefenseSkillValue()
         << "\nmax_health\t" << bot->GetMaxHealth() << '\n';
     if (slot.requireNoCheats && (!ai || cheats != 0))
