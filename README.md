@@ -31,7 +31,10 @@ AzerothCore 3.3.5 WotLK Playerbot fork 的自动化团队副本验证模块：�
 .raidtest report naxx-patchwerk --last 3
 .raidtest compare 1 2
 .raidtest dump <attempt_id> --json                   # 事件明细，上限 2000 行
+.raidtest path <player> <x1> <y1> <z1> <x2> <y2> <z2> [points|collision]
 ```
+
+`path`只读计算玩家所在地图的路径；`points`列出普通路径点，`collision`报告击退所用的raycast终点和CheckCollisionAndGetValidCoords修正后的终点。探针不移动或更改角色；两种附加模式互斥。
 
 线程说明：所有命令 handler 在世界线程执行（控制台/RA 命令经 World::ProcessCliCommands
 排队到主循环）。run 只经 RequestRun 记账，由 orchestrator 的下一世界 tick 启动，
