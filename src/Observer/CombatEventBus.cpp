@@ -1,4 +1,5 @@
 #include "CombatEventBus.h"
+#include "AreaDefines.h"
 #include "Creature.h"
 #include "CreatureAI.h"
 #include "EventStore.h"
@@ -11,10 +12,14 @@
 #include "GridNotifiers.h"
 #include "GridNotifiersImpl.h"
 #include "Player.h"
+#include "PlayerbotAI.h"
 #include "MotionMaster.h"
+#include "MoveSpline.h"
 #include "ObjectAccessor.h"
 #include "Spell.h"
+#include "SpellMgr.h"
 #include "StringFormat.h"
+#include "ThreatManager.h"
 #include "Unit.h"
 #include "UnitScript.h"
 #include "PlayerScript.h"
@@ -30,8 +35,15 @@ namespace
 constexpr uint32 kIngvarEntry = 23954;
 constexpr uint32 kSearingGazeTriggerEntry = 28265;
 constexpr uint32 kTribunalProtectorEntry = 27983;
+constexpr uint32 kTribunalCleaveSpell = 42724;
 constexpr uint32 kTribunalStormcallerEntry = 27984;
 constexpr uint32 kTribunalCustodianEntry = 27985;
+constexpr uint32 kKrystallusEntry = 27977;
+constexpr uint32 kDarkRuneControllerEntry = 27966;
+constexpr uint32 kCrystallineShardlingEntry = 27973;
+constexpr uint32 kErodedShardlingEntry = 27974;
+constexpr uint32 kRighteousDefenseSpell = 31789;
+constexpr uint32 kHandOfReckoningSpell = 62124;
 constexpr uint32 kIngvarSmashHeroicSpell = 59706;
 constexpr uint32 kIngvarDarkSmashHeroicSpell = 59709;
 constexpr float kIngvarSmashConeRadians = 1.04719755f;
@@ -49,6 +61,71 @@ std::string CreatureOriginDetail(Unit const* unit)
     return Acore::StringFormat("origin:spawn_id={} summoner={}", creature->GetSpawnId(),
         creature->GetSummonerGUID().ToString());
 }
+
+bool ShouldTraceTribunalCleave(Unit const* caster, uint32 spellId)
+{
+    CombatEventBus const& bus = CombatEventBus::instance();
+    if (spellId != kTribunalCleaveSpell || !caster || caster->GetEntry() != kTribunalProtectorEntry ||
+        caster->GetMapId() != MAP_HALLS_OF_STONE || !bus.IsActive() ||
+        !sLog->ShouldLog("raidtest.tribunalcleave", LOG_LEVEL_TRACE))
+        return false;
+
+    for (auto const& ref : caster->GetMap()->GetPlayers())
+        if (Player const* member = ref.GetSource(); member && bus.IsMember(member->GetGUID()))
+            return true;
+    return false;
+}
+
+std::string TribunalCleaveGeometry(Unit const* caster, Unit const* unit)
+{
+    if (!unit)
+        return "none";
+
+    std::string detail = Acore::StringFormat(
+        "guid={} entry={} owner={} pos={:.3f},{:.3f},{:.3f} o={:.5f} alive={} "
+        "moving={} front={} dist2d={:.3f}",
+        unit->GetGUID().ToString(), unit->GetEntry(), unit->GetCharmerOrOwnerOrOwnGUID().ToString(),
+        unit->GetPositionX(), unit->GetPositionY(), unit->GetPositionZ(), unit->GetOrientation(), unit->IsAlive(),
+        unit->isMoving(), caster->HasInArc(3.14159265f, unit), caster->GetExactDist2d(unit));
+    if (unit->movespline)
+    {
+        auto const end = unit->movespline->FinalDestination();
+        detail += Acore::StringFormat(" spline_active={} spline={} end={:.3f},{:.3f},{:.3f}",
+                                      !unit->movespline->Finalized(), unit->movespline->GetId(), end.x, end.y, end.z);
+    }
+    return detail;
+}
+
+void TraceKrystallusAddEngage(CombatEventBus const& bus, Unit* add, Player* healer)
+{
+    SpellInfo const* defense = sSpellMgr->GetSpellInfo(kRighteousDefenseSpell);
+    SpellInfo const* hand = sSpellMgr->GetSpellInfo(kHandOfReckoningSpell);
+    if (!defense || !hand)
+        return;
+
+    for (auto const& ref : add->GetMap()->GetPlayers())
+    {
+        Player* tank = ref.GetSource();
+        if (!tank || tank == healer || !bus.IsMember(tank->GetGUID()) || !PlayerbotAI::IsMainTank(tank))
+            continue;
+
+        ThreatManager const& threat = add->GetThreatMgr();
+        LOG_TRACE("raidtest.krystallus",
+            "krystallus-add-engage app_ms={} attempt={} instance={} add={} entry={} spawn={} victim={} tank={} "
+            "tank_alive={} tank_select={} tank_control_lost={} add_to_tank={:.2f} add_to_healer={:.2f} "
+            "tank_to_healer={:.2f} add_los={} healer_los={} add_threat_tank={:.1f} add_threat_healer={:.1f} "
+            "rd_known={} rd_cd_ms={} rd_gcd_ms={} hor_known={} hor_cd_ms={} hor_gcd_ms={}",
+            getMSTime(), bus.AttemptId(), add->GetInstanceId(), add->GetGUID().GetCounter(), add->GetEntry(),
+            add->ToCreature()->GetSpawnId(), healer->GetGUID().GetCounter(), tank->GetGUID().GetCounter(),
+            tank->IsAlive(), tank->GetTarget().GetCounter(), tank->HasUnitState(UNIT_STATE_LOST_CONTROL),
+            tank->GetDistance(add), add->GetDistance(healer), tank->GetDistance(healer),
+            tank->IsWithinLOSInMap(add, VMAP::ModelIgnoreFlags::M2),
+            tank->IsWithinLOSInMap(healer, VMAP::ModelIgnoreFlags::M2), threat.GetThreat(tank), threat.GetThreat(healer),
+            tank->HasSpell(kRighteousDefenseSpell), tank->GetSpellCooldownDelay(kRighteousDefenseSpell),
+            tank->GetGlobalCooldownMgr().GetGlobalCooldown(defense), tank->HasSpell(kHandOfReckoningSpell),
+            tank->GetSpellCooldownDelay(kHandOfReckoningSpell), tank->GetGlobalCooldownMgr().GetGlobalCooldown(hand));
+    }
+}
 }
 
 // core 战斗 hooks（文件局部声明，仅在 RegisterRaidTestCombatHooks 注册，不对外暴露）。
@@ -60,6 +137,8 @@ public:
                      bool skipCheck) override;
     void OnSpellCastCancel(Spell* spell, Unit* caster, SpellInfo const* spellInfo,
                            bool bySelf) override;
+    void OnScaleAuraUnitAdd(Spell* spell, Unit* target, uint32 effectMask, bool checkIfValid, bool implicit,
+                            uint8 auraScaleMask, TargetInfo& targetInfo) override;
 };
 
 class RaidTestUnitScript : public UnitScript
@@ -391,8 +470,37 @@ bool CombatEventBus::FlushToStore()
 // 不绑定 entry（IsDatabaseBound() == false），世界全部施法都会进来；
 // 成员过滤在 Push 内完成，hook 只负责类型转换。
 RaidTestSpellScript::RaidTestSpellScript()
-    : AllSpellScript("RaidTestSpellScript", { ALLSPELLHOOK_ON_CAST, ALLSPELLHOOK_ON_CAST_CANCEL })
+    : AllSpellScript("RaidTestSpellScript",
+                     {ALLSPELLHOOK_ON_CAST, ALLSPELLHOOK_ON_CAST_CANCEL, ALLSPELLHOOK_ON_SCALE_AURA_UNIT_ADD})
 {
+}
+
+void RaidTestSpellScript::OnScaleAuraUnitAdd(Spell* spell, Unit* target, uint32 effectMask, bool /*checkIfValid*/,
+                                             bool /*implicit*/, uint8 /*auraScaleMask*/, TargetInfo& /*targetInfo*/)
+{
+    Unit* caster = spell->GetCaster()->ToUnit();
+    if (!ShouldTraceTribunalCleave(caster, spell->GetSpellInfo()->Id))
+        return;
+
+    // AddUnitTarget calls this hook for weapon spells too, before hit resolution.
+    uint32 const atMs = getMSTime();
+    CombatEventBus const& bus = CombatEventBus::instance();
+    LOG_TRACE("raidtest.tribunalcleave",
+              "tribunal-cleave-select app_ms={} attempt={} instance={} "
+              "guard=[{}] primary=[{}] selected=[{}] mask={}",
+              atMs, bus.AttemptId(), caster->GetInstanceId(), TribunalCleaveGeometry(caster, caster),
+              TribunalCleaveGeometry(caster, spell->m_targets.GetUnitTarget()), TribunalCleaveGeometry(caster, target),
+              effectMask);
+    for (auto const& ref : caster->GetMap()->GetPlayers())
+    {
+        Player const* member = ref.GetSource();
+        if (member && bus.IsMember(member->GetGUID()))
+            LOG_TRACE("raidtest.tribunalcleave",
+                      "tribunal-cleave-member app_ms={} attempt={} guard={} "
+                      "selected={} member=[{}]",
+                      atMs, bus.AttemptId(), caster->GetGUID().ToString(), target->GetGUID().ToString(),
+                      TribunalCleaveGeometry(caster, member));
+    }
 }
 
 void RaidTestSpellScript::OnSpellCast(Spell* spell, Unit* caster, SpellInfo const* spellInfo,
@@ -430,6 +538,16 @@ void RaidTestSpellScript::OnSpellCast(Spell* spell, Unit* caster, SpellInfo cons
             break;
         }
     bus.Push(e);
+
+    if (ShouldTraceTribunalCleave(caster, spellInfo->Id))
+        for (auto const& targetInfo : *spell->GetUniqueTargetInfo())
+            LOG_TRACE("raidtest.tribunalcleave",
+                      "tribunal-cleave-result app_ms={} attempt={} guard={} "
+                      "primary={} target={} miss={} "
+                      "reflect={} mask={}",
+                      getMSTime(), bus.AttemptId(), caster->GetGUID().ToString(),
+                      spell->m_targets.GetUnitTargetGUID().ToString(), targetInfo.targetGUID.ToString(),
+                      uint32(targetInfo.missCondition), uint32(targetInfo.reflectResult), targetInfo.effectMask);
 
     // Both smash spells use a null explicit target, so the ordinary spell event
     // cannot say which players were selected. Persist each resolved per-target
@@ -580,12 +698,41 @@ void RaidTestUnitScript::OnDamage(Unit* attacker, Unit* victim, uint32& damage)
     e.value = int32(std::min<uint32>(recorded, static_cast<uint32>(INT32_MAX)));
     e.spellId = TakeDamageSpell(attacker, victim);
     e.detail = CreatureOriginDetail(attacker);
+    if (ShouldTraceTribunalCleave(attacker, e.spellId))
+        LOG_TRACE("raidtest.tribunalcleave",
+                  "tribunal-cleave-damage app_ms={} attempt={} amount={} "
+                  "guard=[{}] victim=[{}]",
+                  getMSTime(), bus.AttemptId(), recorded, TribunalCleaveGeometry(attacker, attacker),
+                  TribunalCleaveGeometry(attacker, victim));
     if (attacker && attacker->IsCreature() && attacker->GetEntry() == kSearingGazeTriggerEntry && victim)
     {
         e.detail += Acore::StringFormat(" gaze_tick:ms={} trigger_pos={:.2f},{:.2f},{:.2f} target_dist={:.2f} "
             "target_moving={} target_pos={:.2f},{:.2f},{:.2f}", getMSTime(), attacker->GetPositionX(),
             attacker->GetPositionY(), attacker->GetPositionZ(), attacker->GetDistance2d(victim), victim->isMoving(),
             victim->GetPositionX(), victim->GetPositionY(), victim->GetPositionZ());
+        if (victim->GetMapId() == MAP_HALLS_OF_STONE && bus.IsMember(victim->GetGUID()) &&
+            sLog->ShouldLog("raidtest.tribunalgaze", LOG_LEVEL_TRACE))
+        {
+            Spell* cast = victim->GetCurrentSpell(CURRENT_GENERIC_SPELL);
+            Spell* channel = victim->GetCurrentSpell(CURRENT_CHANNELED_SPELL);
+            auto const* spline = victim->movespline;
+            auto const end = spline ? spline->FinalDestination() : G3D::Vector3();
+            LOG_TRACE("raidtest.tribunalgaze",
+                      "tribunal-gaze-tick app_ms={} attempt={} gaze={} target={} damage={} "
+                      "target_pos={:.3f},{:.3f},{:.3f} distance2d={:.3f} moving={} generator={} "
+                      "cast={} cast_left_ms={} channel={} channel_left_ms={} cast_blocks_move={} "
+                      "spline={} spline_initialized={} spline_finalized={} spline_end={:.3f},{:.3f},{:.3f} "
+                      "spline_left_ms={}",
+                      getMSTime(), bus.AttemptId(), attacker->GetGUID().ToString(), victim->GetGUID().ToString(),
+                      recorded, victim->GetPositionX(), victim->GetPositionY(), victim->GetPositionZ(),
+                      attacker->GetExactDist2d(victim), victim->isMoving(),
+                      uint32(victim->GetMotionMaster()->GetCurrentMovementGeneratorType()),
+                      cast ? cast->m_spellInfo->Id : 0, cast ? cast->GetCastTimeRemaining() : 0,
+                      channel ? channel->m_spellInfo->Id : 0, channel ? channel->GetCastTimeRemaining() : 0,
+                      victim->IsMovementPreventedByCasting(), spline ? spline->GetId() : 0,
+                      spline && spline->Initialized(), !spline || spline->Finalized(), end.x, end.y, end.z,
+                      spline && spline->Initialized() ? spline->timeElapsed() : 0);
+        }
     }
     bus.Push(e);
 
@@ -770,6 +917,19 @@ void RaidTestUnitScript::OnUnitEnterCombat(Unit* unit, Unit* victim)
         victim && bus.IsMember(victim->GetCharmerOrOwnerOrOwnGUID()), victim ? unit->GetDistance(victim) : -1.0f,
         unit->GetPositionX(), unit->GetPositionY(), unit->GetPositionZ(), nearest, CreatureOriginDetail(unit));
     bus.Push(e);
+
+    if (unit->GetMapId() != MAP_HALLS_OF_STONE || !sLog->ShouldLog("raidtest.krystallus", LOG_LEVEL_TRACE))
+        return;
+
+    if (unit->GetEntry() == kKrystallusEntry)
+        LOG_TRACE("raidtest.krystallus", "krystallus-boss-engage app_ms={} attempt={} instance={} boss={}", getMSTime(),
+            bus.AttemptId(), unit->GetInstanceId(), unit->GetGUID().GetCounter());
+
+    if (unit->GetEntry() == kDarkRuneControllerEntry || unit->GetEntry() == kCrystallineShardlingEntry ||
+        unit->GetEntry() == kErodedShardlingEntry)
+        if (Player* healer = victim ? victim->ToPlayer() : nullptr;
+            healer && bus.IsMember(healer->GetGUID()) && PlayerbotAI::IsHeal(healer))
+            TraceKrystallusAddEngage(bus, unit, healer);
 }
 
 // 玩家的每次死亡最终都经过 Player::KillPlayer → OnPlayerJustDied（正常击杀在下一次 Player::Update，

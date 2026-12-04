@@ -1,0 +1,30 @@
+# Heroic Ahn'kahet full run (all-bot): the tank leads with the playerbots "dungeon run" strategy along
+# modules/mod-playerbots/data/dungeon-routes/619-ahnkahet.route. Ends at Herald Volazj (boss state 3); on the way
+# Elder Nadox, Prince Taldaram (two ancient devices first), Amanitar (heroic) and Jedoga Shadowseeker.
+[Scenario]
+MapId = 619
+BossEntry = 29311
+PartySize = 5
+DungeonDifficulty = heroic
+Strategy = wotlk-ok
+RosterFile = "mod-raidtest-roster-heroic5gear-n5talents-v2.conf"
+GearProfile = none
+DungeonRun = 1
+KillOnBossState = 3
+PreparationX = 333.4
+PreparationY = -1109.9
+PreparationZ = 69.8
+PreparationO = 0.55
+EngageX = 333.4
+EngageY = -1109.9
+EngageZ = 69.8
+EngageO = 0.55
+TimeoutSeconds = 5400
+EngageTrigger = pull
+
+# CC lane (ws-N): the shared trash crowd-control chain turned on. The leader marks kill/cc icons out of combat and the
+# orchestration holds the pull until the cc lands (AttemptRunner::CcPullGateReady). Without this key the chain is
+# compiled in but never armed - the gate reads 0 as "off" (Scenario.cpp:768), and the leader would then "wait for
+# marks no one sets", which is exactly what PoSStrategy.h warns about.
+# 25 s is the value run407 cleared 5/5 (4/5 zero-death) on the Nexus test bed.
+PrerequisiteCcWaitSeconds = 25
