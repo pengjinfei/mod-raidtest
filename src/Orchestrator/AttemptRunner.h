@@ -3,6 +3,7 @@
 
 #include "AttemptObserver.h"
 #include "RunContext.h"
+#include <set>
 #include <string>
 
 class Unit;
@@ -115,6 +116,17 @@ private:
     uint32 _routeDumpMs{0};            // since the last combat-holder dump while stalled
     void DumpCombatHolders(RunContext& ctx, Player* tank, char const* reason);
     uint32 _routeSampleMs{0};
+    // Content progress clock (TickRouteRun): movement alone is not progress.
+    uint32 _noProgressMs{0};
+    uint32 _progressSampleMs{0};
+    float _progressBest{0.0f};
+    bool _progressFighting{false};
+    std::set<ObjectGuid> _progressSeen;   // creatures that fought the group in this attempt
+    std::set<ObjectGuid> _progressFoes;   // alive and fighting the group at the last sample
+    ObjectGuid _progressVictim;           // the tank's victim, and the lowest health it was seen at
+    uint32 _progressVictimLow{0};
+    bool SampleContentProgress(RunContext& ctx, Player* tank, float progress, bool fighting);
+    bool FinishIfLeaderGone(RunContext& ctx, Player* tank);
     uint32 _preparationElapsed{0};
     // 前置清怪时首次进入场景 boss 的原生仇恨半径（且有 LOS）的只读诊断标记。
     // 只记录一次，避免每个 world tick 重复写入事件总线。

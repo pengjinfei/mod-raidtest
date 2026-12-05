@@ -1534,6 +1534,14 @@ bool AttemptRunner::StartRouteRun(RunContext& ctx)
     _routeSampleMs = 0;
     _routeAnchor = tank->GetPosition();
     _routeDumpMs = 0;
+    _noProgressMs = 0;
+    _progressSampleMs = 0;
+    _progressBest = 0.0f;
+    _progressFighting = false;
+    _progressSeen.clear();
+    _progressFoes.clear();
+    _progressVictim.Clear();
+    _progressVictimLow = 0;
     RecordPhase("route_start", ctx.attemptElapsedMs);
     _stage = Stage::RouteRun;
     LOG_INFO("raidtest", "AttemptRunner: attempt {} - dungeon run led by {} from ({:.1f},{:.1f},{:.1f})",
@@ -1595,29 +1603,42 @@ void AttemptRunner::TickRouteRun(RunContext& ctx, uint32 diff)
     else if ((_routeStallMs += diff) >= kRouteStallMs)
     {
         DumpCombatHolders(ctx, tank, "stall_abort");
-        // 领队已经不在局里了（死了，或已被传出副本去灵魂医者处复活）—— 这局结束了，是团灭不是「卡住」。
-        // 原来两种混成同一个 aborted: route stalled，把一个已经打完的局记成流程故障。
-        // 2026-10-12 实测 realm6 run2436：4/5 阵亡、650 s 被 teleport 到达拉然(571)，此后 510 秒坐标
-        // 逐位不变（零位移 = 不会自己走回来）；全天 16 场「有人被传出副本」的场次里 3 场是这种误记
-        // （realm1 run2429、realm3 run2441、realm6 run2436，三条的中止点 tank 坐标都是达拉然）。
-        // 位置仍在副本内的真卡死不受影响（realm2 run2431 @963、realm1 run2433 @963、realm5 run2408 @697）。
-        uint32 const scenarioMap = ctx.scenario ? ctx.scenario->GetMapId() : 0;
-        bool const leaderGone = !tank->IsAlive() ||
-            (scenarioMap && (!tank->IsInWorld() || tank->GetMapId() != scenarioMap));
-        if (leaderGone)
+        if (!FinishIfLeaderGone(ctx, tank))
+            Abort(Acore::StringFormat("route stalled at {:.0f} yd (tank at {:.1f},{:.1f},{:.1f})", _routeProgress,
+                tank->GetPositionX(), tank->GetPositionY(), tank->GetPositionZ()));
+        return;
+    }
+
+    // Content progress clock, beside the movement clock above: a tank walking back and forth, or a member trading
+    // blows with one creature it cannot kill, is no progress (nexus644-1120 realm4: the priest fought an Azure Magus
+    // for 8 minutes while the tank stood away; the movement clock took 529 s). Signals and the 300 s threshold were
+    // backtested on 230 archived runs: 0 of 205 kills and wipes flagged, 22 of 24 stalls
+    // (docs/investigations/dungeon-clear-stage0-2026-12-05). Idea from mod-dungeon-clear's DcRunProgress (AGPL),
+    // rewritten. Observation only: it ends the attempt, it does not touch the bots.
+    constexpr uint32 kProgressSampleMs = 1000;
+    constexpr uint32 kNoProgressMs = 300000;
+    if ((_progressSampleMs += diff) >= kProgressSampleMs)
+    {
+        uint32 const elapsed = _progressSampleMs;
+        _progressSampleMs = 0;
+        if (SampleContentProgress(ctx, tank, progress, fighting))
+            _noProgressMs = 0;
+        else if ((_noProgressMs += elapsed) >= kNoProgressMs)
         {
-            LOG_INFO("raidtest",
-                "AttemptRunner: leader {} gone (alive={} map={} scenario_map={}) - wipe, not a stall at {:.0f} yd",
-                tank->GetName(), tank->IsAlive() ? "yes" : "no", tank->GetMapId(), scenarioMap, _routeProgress);
-            _result = AttemptResult::Wipe;
-            _notes = "leader dead or outside the instance, route progress frozen";
-            _stage = Stage::Done;
-            ClearHeldPullContext();
+            CombatEvent state;
+            state.type = CombatEventType::State;
+            state.source = tank->GetGUID();
+            state.detail = Acore::StringFormat("no_progress:secs={} along={:.0f} best={:.0f} pos={:.1f},{:.1f},{:.1f} "
+                "combat={} foes={}", _noProgressMs / 1000, progress, _progressBest, tank->GetPositionX(),
+                tank->GetPositionY(), tank->GetPositionZ(), fighting, _progressFoes.size());
+            CombatEventBus::instance().Push(state);
+            DumpCombatHolders(ctx, tank, "no_progress");
+            if (!FinishIfLeaderGone(ctx, tank))
+                Abort(Acore::StringFormat("no progress for {} s at {:.0f} yd (tank at {:.1f},{:.1f},{:.1f})",
+                    _noProgressMs / 1000, _progressBest, tank->GetPositionX(), tank->GetPositionY(),
+                    tank->GetPositionZ()));
             return;
         }
-        Abort(Acore::StringFormat("route stalled at {:.0f} yd (tank at {:.1f},{:.1f},{:.1f})", _routeProgress,
-            tank->GetPositionX(), tank->GetPositionY(), tank->GetPositionZ()));
-        return;
     }
 
     // Stalled for a minute: record what keeps the group in combat, every 30 s (run 1902 stood eight minutes with
@@ -1643,6 +1664,85 @@ void AttemptRunner::TickRouteRun(RunContext& ctx, uint32 diff)
             fighting);
         CombatEventBus::instance().Push(state);
     }
+}
+
+// 领队已经不在局里了（死了，或已被传出副本去灵魂医者处复活）—— 这局结束了，是团灭不是「卡住」。
+// 原来两种混成同一个 aborted: route stalled，把一个已经打完的局记成流程故障。
+// 2026-10-12 实测 realm6 run2436：4/5 阵亡、650 s 被 teleport 到达拉然(571)，此后 510 秒坐标
+// 逐位不变（零位移 = 不会自己走回来）；全天 16 场「有人被传出副本」的场次里 3 场是这种误记
+// （realm1 run2429、realm3 run2441、realm6 run2436，三条的中止点 tank 坐标都是达拉然）。
+// 位置仍在副本内的真卡死不受影响（realm2 run2431 @963、realm1 run2433 @963、realm5 run2408 @697）。
+bool AttemptRunner::FinishIfLeaderGone(RunContext& ctx, Player* tank)
+{
+    uint32 const scenarioMap = ctx.scenario ? ctx.scenario->GetMapId() : 0;
+    bool const leaderGone = !tank->IsAlive() ||
+        (scenarioMap && (!tank->IsInWorld() || tank->GetMapId() != scenarioMap));
+    if (!leaderGone)
+        return false;
+    LOG_INFO("raidtest",
+        "AttemptRunner: leader {} gone (alive={} map={} scenario_map={}) - wipe, not a stall at {:.0f} yd",
+        tank->GetName(), tank->IsAlive() ? "yes" : "no", tank->GetMapId(), scenarioMap, _routeProgress);
+    _result = AttemptResult::Wipe;
+    _notes = "leader dead or outside the instance, route progress frozen";
+    _stage = Stage::Done;
+    ClearHeldPullContext();
+    return true;
+}
+
+// Progress since the last sample: the route's best mark 1 yd further, the group entering or leaving combat, a
+// creature fighting the group for the first time, one of them dying, the tank's victim at a new lowest health.
+// Leaving combat counts: Tribunal's waves and the wait after them hold the group 340-390 s without any other signal
+// in 23 of 136 archived kills. A creature that only evades does not count (it is alive), nor does damage on a creature
+// that heals back.
+bool AttemptRunner::SampleContentProgress(RunContext& ctx, Player* tank, float progress, bool fighting)
+{
+    bool advanced = false;
+    if (progress >= _progressBest + 1.0f)
+    {
+        _progressBest = progress;
+        advanced = true;
+    }
+    if (fighting != _progressFighting)
+    {
+        _progressFighting = fighting;
+        advanced = true;
+    }
+    std::set<ObjectGuid> foes;
+    for (Player* bot : ctx.bots)
+    {
+        if (!bot || !bot->IsInWorld())
+            continue;
+        for (auto const& [guid, ref] : bot->GetCombatManager().GetPvECombatRefs())
+            if (Unit* other = ref->GetOther(bot))
+                if (other->IsAlive())
+                    foes.insert(other->GetGUID());
+    }
+    for (ObjectGuid const& guid : foes)
+        if (_progressSeen.insert(guid).second)
+            advanced = true;
+    for (ObjectGuid const& guid : _progressFoes)
+    {
+        if (foes.count(guid))
+            continue;
+        Creature* creature = tank->IsInWorld() ? ObjectAccessor::GetCreature(*tank, guid) : nullptr;
+        if (!creature || !creature->IsAlive())  // died or despawned, not just out of combat
+            advanced = true;
+    }
+    _progressFoes = std::move(foes);
+    Unit* victim = tank->GetVictim();
+    if (!victim)
+        _progressVictim.Clear();
+    else if (victim->GetGUID() != _progressVictim)
+    {
+        _progressVictim = victim->GetGUID();
+        _progressVictimLow = victim->GetHealth();
+    }
+    else if (victim->GetHealth() < _progressVictimLow)
+    {
+        _progressVictimLow = victim->GetHealth();
+        advanced = true;
+    }
+    return advanced;
 }
 
 // Observation only: every creature the group is in combat with, with what could keep it from dying or leaving -
