@@ -79,6 +79,7 @@ void AttemptObserver::Reset()
     _encounterResetSamples = 0;
     _scriptedStallSinceMs = 0;
     _lastPositionSampleMs = 0;
+    _lastBossHpSampleMs = 0;
     _lastTankSampleMs = 0;
     _lastIngvarSmashSampleMs = 0;
     _ingvarSmashWindowObserved = false;
@@ -1072,7 +1073,11 @@ AttemptResult AttemptObserver::Tick(RunContext& ctx, uint32 diff)
     {
         hpPct = static_cast<uint32>(std::clamp<int32>(static_cast<int32>(ctx.boss->GetHealthPct()), 0, 100));
         ctx.bossHpMin = std::min<uint32>(ctx.bossHpMin, hpPct);
-
+    }
+    // the row once a second: every tick wrote one per 1-2 ms, 90% of an attempt's events (bossHpMin stays per tick)
+    if (bossKnown && ctx.attemptElapsedMs - _lastBossHpSampleMs >= 1000)
+    {
+        _lastBossHpSampleMs = ctx.attemptElapsedMs;
         CombatEvent hp;
         hp.type = CombatEventType::BossHp;
         hp.source = ctx.bossGuid;                       // 成员过滤要求 source == boss guid

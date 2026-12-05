@@ -20,8 +20,8 @@ class Unit;
 //   - boss 仍在场但脱离战斗、且全团仍存活（无人阵亡，pull 未落地 / 战前卡壳）
 //     → Aborted。B2-6：有人阵亡后 boss 脱战不再判 aborted（战斗已实质发生），
 //     终态让给 wipe/timeout。
-// 观察期间对 boss 血量逐 tick 采样：更新 RunContext::bossHpMin，并向
-// CombatEventBus 推送 BossHp 事件 —— Task 7 是 BossHp 事件的唯一生产方。
+// 观察期间对 boss 血量逐 tick 采样：更新 RunContext::bossHpMin，并每秒向
+// CombatEventBus 推送一条 BossHp 事件 —— Task 7 是 BossHp 事件的唯一生产方。
 // B2-3 起，每 kPositionSampleMs 再推一组 State(pos:x,y,z) 事件（全队 + boss），
 // 供站位机制（Loatheb 等 tank/range 分位）的数据化验证。
 //
@@ -83,6 +83,7 @@ private:
     std::unordered_set<ObjectGuid> _ingvarOverlappingMembers;
     std::unordered_set<ObjectGuid> _ingvarObservedAxes;
     std::unordered_map<ObjectGuid, float> _lastSampleZ;   // fall detection: previous 1 s sample height per bot
+    uint32 _lastBossHpSampleMs = 0;                       // BossHp rows: once a second
     std::unordered_set<ObjectGuid> _sampledUnits;          // unit sampling: alive in the previous 1 s sample
     std::unordered_map<ObjectGuid, std::unordered_map<uint32, std::pair<uint8, uint32>>> _auraState;  // unit -> aura -> stacks, end ms
     std::unordered_map<ObjectGuid, std::unordered_map<uint32, uint32>> _cooldownEnds;  // member -> spell -> getMSTime() end
