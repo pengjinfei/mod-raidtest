@@ -5,6 +5,9 @@
 #include <unordered_map>
 #include <unordered_set>
 
+class Player;
+class Unit;
+
 // 每 tick 战斗判定（design §10 / brief Task 7 Step 2）：boss 血 0=kill /
 // 全员死亡=wipe / 超时=timeout / 战前卡壳=aborted。
 //
@@ -33,6 +36,14 @@ public:
     // 表示判定已提交（此处只读采样；落库/事件流收尾由上层负责）。
     // diff：距上一世界 tick 的毫秒（累计到 RunContext::attemptElapsedMs）。
     AttemptResult Tick(RunContext& ctx, uint32 diff);
+
+    // 只读 1 Hz 采样（不判定）：Tick 内部调用；清前置怪/恢复阶段由 AttemptRunner 直接调用。
+    void SampleState(RunContext& ctx);
+    // Rows for auras that appeared, changed stacks, were refreshed or went away on this unit since the last
+    // 1 s sample (state, spell_id=aura, value=stacks, target=caster, detail aura:on/aura:off).
+    void SampleAuras(Unit* unit, uint32 elapsedMs);
+    // Rows for spell cooldowns that started on this member since the last sample (detail cd:).
+    void SampleCooldowns(Player* member);
 
 private:
     struct IngvarAxeMemberState
@@ -72,6 +83,9 @@ private:
     std::unordered_set<ObjectGuid> _ingvarOverlappingMembers;
     std::unordered_set<ObjectGuid> _ingvarObservedAxes;
     std::unordered_map<ObjectGuid, float> _lastSampleZ;   // fall detection: previous 1 s sample height per bot
+    std::unordered_set<ObjectGuid> _sampledUnits;          // unit sampling: alive in the previous 1 s sample
+    std::unordered_map<ObjectGuid, std::unordered_map<uint32, std::pair<uint8, uint32>>> _auraState;  // unit -> aura -> stacks, end ms
+    std::unordered_map<ObjectGuid, std::unordered_map<uint32, uint32>> _cooldownEnds;  // member -> spell -> getMSTime() end
     std::unordered_map<ObjectGuid, IngvarAxeMemberState> _ingvarAxeMemberStates;
     std::unordered_map<uint64, std::string> _tankStrategies;
     std::unordered_map<uint64, std::string> _tankActions;

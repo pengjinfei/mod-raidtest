@@ -1252,6 +1252,7 @@ void AttemptRunner::Tick(RunContext& ctx, uint32 diff)
         ctx.attemptElapsedMs += diff;
         _recoveryElapsed += diff;
         ResolveBoss(ctx);
+        _observer.SampleState(ctx);
         // 只把「**队伍**把 boss 拉进来了」当作失败。裸 IsInCombat() 会把莫拉比自己的
         // 无门禁幻影定时器（见 BossEngagedByParty 注释）误判成夹具失败——run671 seq1
         // 一场 5/5 清完、零死亡的 attempt 就这么被记成作废。
@@ -2991,6 +2992,7 @@ void AttemptRunner::TickPrerequisites(RunContext& ctx, uint32 diff)
     ctx.attemptElapsedMs += diff;
     _preparationElapsed += diff;
     ResolveBoss(ctx);
+    _observer.SampleState(ctx);  // positions and units while the prerequisite packs are fought
     _interruptWatchElapsedMs += diff;
     if (_interruptWatchElapsedMs >= 1000)
     {
