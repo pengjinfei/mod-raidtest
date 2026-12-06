@@ -122,8 +122,8 @@ void TraceKrystallusAddEngage(CombatEventBus const& bus, Unit* add, Player* heal
             tank->IsWithinLOSInMap(add, VMAP::ModelIgnoreFlags::M2),
             tank->IsWithinLOSInMap(healer, VMAP::ModelIgnoreFlags::M2), threat.GetThreat(tank), threat.GetThreat(healer),
             tank->HasSpell(kRighteousDefenseSpell), tank->GetSpellHistory()->GetRemainingCooldown(kRighteousDefenseSpell),
-            tank->GetGlobalCooldownMgr().GetGlobalCooldown(defense), tank->HasSpell(kHandOfReckoningSpell),
-            tank->GetSpellHistory()->GetRemainingCooldown(kHandOfReckoningSpell), tank->GetGlobalCooldownMgr().GetGlobalCooldown(hand));
+            (defense ? tank->GetSpellHistory()->GetRemainingGlobalCooldown(defense) : 0), tank->HasSpell(kHandOfReckoningSpell),
+            tank->GetSpellHistory()->GetRemainingCooldown(kHandOfReckoningSpell), (hand ? tank->GetSpellHistory()->GetRemainingGlobalCooldown(hand) : 0));
     }
 }
 }

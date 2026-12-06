@@ -24,6 +24,8 @@
 #include <algorithm>
 #include <list>
 #include <utility>
+#include "GameTime.h"
+#include "SpellHistory.h"
 
 namespace
 {
@@ -168,20 +170,25 @@ void AttemptObserver::SampleCooldowns(Player* member)
 {
     auto& last = _cooldownEnds[member->GetGUID()];
     uint32 const nowMs = getMSTime();
-    for (auto const& [spellId, cd] : member->GetSpellCooldownMap())
+    auto const now = GameTime::GetSystemTime();
+    for (auto const& [spellId, cd] : member->GetSpellHistory()->GetSpellCooldowns())
     {
-        if (cd.end <= nowMs)
+        if (cd.OnHold || cd.CooldownEnd <= now)
             continue;
+        uint32 const left =
+            static_cast<uint32>(std::chrono::duration_cast<std::chrono::milliseconds>(cd.CooldownEnd - now).count());
+        uint32 const end = nowMs + left;
+        // The end is now derived from two clocks; a few ms of drift between samples is the same cooldown.
         auto it = last.find(spellId);
-        if (it != last.end() && it->second == cd.end)
+        if (it != last.end() && (it->second > end ? it->second - end : end - it->second) <= 50)
             continue;
-        last[spellId] = cd.end;
+        last[spellId] = end;
         CombatEvent e;
         e.type = CombatEventType::State;
         e.source = member->GetGUID();
         e.spellId = spellId;
-        e.value = static_cast<int32>(cd.end - nowMs);
-        e.detail = Acore::StringFormat("cd:left={} item={}", cd.end - nowMs, cd.itemid);
+        e.value = static_cast<int32>(left);
+        e.detail = Acore::StringFormat("cd:left={} item={}", left, cd.ItemId);
         CombatEventBus::instance().Push(e);
     }
     std::erase_if(last, [nowMs](auto const& kv) { return kv.second <= nowMs; });
