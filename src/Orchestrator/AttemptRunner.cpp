@@ -1888,7 +1888,7 @@ void AttemptRunner::RestoreRoster(RunContext& ctx)
         // 冷却也一起复位：每场是独立的单元测试，起点应当一致。run419 里牧师的暗影魔（5 分钟冷却）
         // 只在冷却干净的第 1、3 场放出并击杀，其余三场治疗 60–80 秒没蓝团灭；早前妖术（45 秒）同理。
         // 与回满血/蓝一样只作用于开怪前，不改战斗中的任何东西。
-        bot->RemoveAllSpellCooldown();
+        bot->GetSpellHistory()->ResetAllCooldowns();
 
         // 「用过一次就不能再受益」的跨场 debuff 也要清：它们的时长比一场周期长，等价于没复位的冷却。
         // 英勇的疲惫 57723 / 嗜血的餍足 57724 都是 10 分钟，而一场 ~260 秒 + 准备 ~60 秒 ≈ 5.3 分钟，
@@ -2475,7 +2475,7 @@ void AttemptRunner::SampleInterruptWatch(RunContext& ctx)
                 caster->GetEntry(), castInfo->Id, castInfo->IsPositive(), castInfo->IsChanneled(),
                 current->GetCastTimeRemaining(), interruptSpell, interruptId,
                 interruptId ? bot->HasSpell(interruptId) : false,
-                interruptId ? bot->HasSpellCooldown(interruptId) : false,
+                interruptId ? bot->GetSpellHistory()->HasCooldown(interruptId) : false,
                 inAttackers, botAI->IsInterruptableSpellCasting(caster, interruptSpell),
                 picked ? picked->GetGUID().GetCounter() : 0,
                 currentTarget ? currentTarget->GetGUID().GetCounter() : 0,

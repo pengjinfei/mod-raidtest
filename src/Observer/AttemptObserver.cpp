@@ -979,7 +979,7 @@ AttemptResult AttemptObserver::Tick(RunContext& ctx, uint32 diff)
                     afflicted->GetGUID().GetCounter(), curseSpell, curseLeftMs,
                     curerAI->HasAuraToDispel(afflicted, DISPEL_CURSE),
                     curer->IsAlive(), curerAI->CanMove(),
-                    curer->HasSpellCooldown(kRemoveCurseSpell),
+                    curer->GetSpellHistory()->HasCooldown(kRemoveCurseSpell),
                     curer->GetDistance2d(afflicted),
                     curer->GetHealth(), curer->GetMaxHealth(),
                     curer->GetPower(POWER_MANA));
