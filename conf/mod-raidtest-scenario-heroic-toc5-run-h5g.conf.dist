@@ -1,0 +1,25 @@
+# Heroic Trial of the Champion full run from the entrance (ilvl 200 tier, all bots).
+# Route: mod-playerbots data/dungeon-routes/650-trial-of-the-champion.route (three stages, each started at the herald).
+# Done = boss state BOSS_BLACK_KNIGHT (2) DONE. The Black Knight comes at the third stage, so the boss is bound by
+# script.
+[Scenario]
+MapId = 650
+BossEntry = 35451
+PartySize = 5
+DungeonDifficulty = heroic
+Strategy = wotlk-toc
+RosterFile = "mod-raidtest-roster-heroic5gear-n5talents-v2.conf"
+GearProfile = none
+DungeonRun = 1
+KillOnBossState = 2
+BossSpawnMode = script
+PreparationX = 805.2
+PreparationY = 618.0
+PreparationZ = 412.4
+PreparationO = 3.14
+EngageX = 805.2
+EngageY = 618.0
+EngageZ = 412.4
+EngageO = 3.14
+TimeoutSeconds = 3600
+EngageTrigger = pull
