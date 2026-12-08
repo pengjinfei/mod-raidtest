@@ -1,7 +1,8 @@
 # Heroic Pit of Saron run from the entrance to Scourgelord Tyrannus. The tank leads with the playerbots "dungeon run"
 # strategy along modules/mod-playerbots/data/dungeon-routes/658-pit-of-saron.route: Garfrost, Ick, the icicle tunnel,
-# then Tyrannus on the ground below Rimefang. Ends when Tyrannus is done: KillOnBossState is the instance's boss id
-# (DATA_TYRANNUS = 2).
+# then Tyrannus on the ground below Rimefang. Ends when Tyrannus is done: instance data DATA_TYRANNUS (2) reaches DONE
+# (3). Not KillOnBossState: the Pit of Saron instance keeps its encounters in its own data and never calls
+# SetBossState, so boss state 2 never reads DONE (pos_tyrwait 2026-12-08: Tyrannus killed in 5 runs, all aborted).
 [Scenario]
 MapId = 658
 BossEntry = 36658
@@ -13,7 +14,7 @@ Strategy = wotlk-pos
 RosterFile = "mod-raidtest-roster-heroic5gear-n5talents-v2.conf"
 GearProfile = none
 DungeonRun = 1
-KillOnBossState = 2
+KillOnInstanceData = 2:3
 PreparationX = 436.0
 PreparationY = 212.0
 PreparationZ = 529.0
