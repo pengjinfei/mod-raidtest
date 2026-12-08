@@ -1,0 +1,30 @@
+# Heroic Culling of Stratholme, full run from the city gate (ilvl 200 tier, all bots).
+# Route: mod-playerbots data/dungeon-routes/595-culling-of-stratholme.route (Arthas's escort, the ten waves).
+# The intro (Chromie, five grain crates, Arthas's walk to the gate - no combat) is skipped the way Chromie's own
+# "skip us ahead" gossip skips it (culling_of_stratholme.cpp, GOSSIP_MENU_ACTION_MENU_SKIP): progress set to
+# FINISHED_INTRO (0:3) and Arthas reset to his checkpoint at waypoint 8 (6:2 resets him on the next instance update,
+# instance_culling_of_stratholme.cpp). That gossip needs quest 13151 rewarded, which the bots do not have.
+# Done when the progress reaches FINISHED (0:11): Mal'Ganis never dies, he yields and Arthas ends the event.
+# The heroic Infinite Corruptor (26-minute bonus) is not part of the kill.
+[Scenario]
+MapId = 595
+BossEntry = 26533
+BossSpawnMode = script
+PartySize = 5
+DungeonDifficulty = heroic
+Strategy = wotlk-cos
+RosterFile = "mod-raidtest-roster-heroic5gear-n5talents-v2.conf"
+GearProfile = none
+DungeonRun = 1
+FixtureInstanceData = 0:3,6:2
+KillOnInstanceData = 0:11
+PreparationX = 2045.0
+PreparationY = 1287.3
+PreparationZ = 142.9
+PreparationO = 0.0
+EngageX = 2045.0
+EngageY = 1287.3
+EngageZ = 142.9
+EngageO = 0.0
+TimeoutSeconds = 4200
+EngageTrigger = pull
