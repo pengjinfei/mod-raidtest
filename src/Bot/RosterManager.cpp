@@ -11,6 +11,30 @@
 #include <string>
 #include <thread>
 
+namespace
+{
+// A mapping whose character is gone (a slot rolled back after its row was written, toc-1208a realm 4) would
+// be taken as ensured and the run would fail at login: drop it so the slot is created again.
+bool DropStaleMapping(std::string const& scenarioKey, uint8 slotIndex)
+{
+    QueryResult result = CharacterDatabase.Query(Acore::StringFormat(
+        "SELECT a.character_guid, c.guid FROM raidtest_accounts a "
+        "LEFT JOIN characters c ON c.guid = a.character_guid "
+        "WHERE a.scenario_key = '{}' AND a.slot = {}",
+        scenarioKey, uint32(slotIndex)));
+    if (!result || !result->Fetch()[1].IsNull())
+        return false;
+
+    LOG_WARN("raidtest", "RosterManager: scenario '{}' slot {} maps to missing character guid={} - "
+        "dropping the mapping and creating the slot again", scenarioKey, uint32(slotIndex),
+        result->Fetch()[0].Get<uint32>());
+    CharacterDatabase.DirectExecute(Acore::StringFormat(
+        "DELETE FROM raidtest_accounts WHERE scenario_key = '{}' AND slot = {}",
+        scenarioKey, uint32(slotIndex)));
+    return true;
+}
+}
+
 std::string RosterManager::MakeScenarioPrefix(std::string const& scenarioKey)
 {
     // MakeCharacterName keeps only the first six letters of this value.  Prefixing it
@@ -56,16 +80,15 @@ bool RosterManager::InsertMapping(std::string const& scenarioKey, uint8 slotInde
         return false;
     }
 
-    // 裸字符串 Execute 是异步入队，此刻无法感知执行成败；先排队，落库后用
-    // 同步查询校验“带本 guid 的行确实存在”，否则视为插入失败（调用方负责回滚）。
-    CharacterDatabase.Execute(Acore::StringFormat(
+    // Synchronous: an async Execute followed by waiting for QueueSize()==0 is no commit barrier (the queue
+    // empties when the worker takes the statement, before it commits). The check below read too early, the
+    // character was rolled back and the row landed anyway (toc-1208a realm 4). Verify still catches a
+    // statement that failed.
+    CharacterDatabase.DirectExecute(Acore::StringFormat(
         "INSERT INTO raidtest_accounts (scenario_key, slot, account_id, character_guid, class, role) "
         "VALUES ('{}', {}, {}, {}, {}, '{}')",
         scenarioKey, uint32(slotIndex), created.accountId, created.guid.GetCounter(),
         uint32(cls), slot.role));
-
-    while (CharacterDatabase.QueueSize())
-        std::this_thread::sleep_for(std::chrono::seconds(1));
 
     QueryResult verify = CharacterDatabase.Query(Acore::StringFormat(
         "SELECT 1 FROM raidtest_accounts "
@@ -102,7 +125,7 @@ bool RosterManager::EnsureRoster(std::string const& scenarioKey,
     for (uint8 i = 0; i < slotsToEnsure; ++i)
     {
         // 槽位键 = 蓝图向量位置 i（controller 决策：与段内 N 无关）
-        bool const mapped = HasMapping(scenarioKey, i);
+        bool const mapped = HasMapping(scenarioKey, i) && !DropStaleMapping(scenarioKey, i);
         if (mapped && !forceRecreate)
             continue;
 
@@ -181,11 +204,9 @@ bool RosterManager::DeleteSlotMapping(std::string const& scenarioKey, uint8 slot
     // 删映射行；等待角色删除落库后再删，避免 FK/缓存时序问题。
     while (CharacterDatabase.QueueSize())
         std::this_thread::sleep_for(std::chrono::seconds(1));
-    CharacterDatabase.Execute(Acore::StringFormat(
+    CharacterDatabase.DirectExecute(Acore::StringFormat(
         "DELETE FROM raidtest_accounts WHERE scenario_key = '{}' AND slot = {}",
         scenarioKey, uint32(slotIndex)));
-    while (CharacterDatabase.QueueSize())
-        std::this_thread::sleep_for(std::chrono::seconds(1));
 
     LOG_WARN("raidtest", "RosterManager: force-recreate slot {} for '{}' - deleted character {}",
         uint32(slotIndex), scenarioKey, guid.ToString());
