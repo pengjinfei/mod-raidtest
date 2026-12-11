@@ -1621,7 +1621,13 @@ void AttemptRunner::TickRouteRun(RunContext& ctx, uint32 diff)
     {
         uint32 const elapsed = _progressSampleMs;
         _progressSampleMs = 0;
-        if (SampleContentProgress(ctx, tank, progress, fighting))
+        bool const advanced = SampleContentProgress(ctx, tank, progress, fighting);
+        // A kill is progress for the movement clock too: Halls of Reflection holds the group at one camp for ten
+        // spirit waves and Falric, ~530 s without a route node, and aborted the first group to survive them as the
+        // Marwyn fight began (hor g219b realm 3). Only a death counts, so a pack that evades every pull still trips it.
+        if (_progressKilled)
+            _routeStallMs = 0;
+        if (advanced)
             _noProgressMs = 0;
         else if ((_noProgressMs += elapsed) >= kNoProgressMs)
         {
@@ -1697,6 +1703,7 @@ bool AttemptRunner::FinishIfLeaderGone(RunContext& ctx, Player* tank)
 bool AttemptRunner::SampleContentProgress(RunContext& ctx, Player* tank, float progress, bool fighting)
 {
     bool advanced = false;
+    _progressKilled = false;
     if (progress >= _progressBest + 1.0f)
     {
         _progressBest = progress;
@@ -1727,6 +1734,8 @@ bool AttemptRunner::SampleContentProgress(RunContext& ctx, Player* tank, float p
         Creature* creature = tank->IsInWorld() ? ObjectAccessor::GetCreature(*tank, guid) : nullptr;
         if (!creature || !creature->IsAlive())  // died or despawned, not just out of combat
             advanced = true;
+        if (creature && !creature->IsAlive())
+            _progressKilled = true;
     }
     _progressFoes = std::move(foes);
     Unit* victim = tank->GetVictim();

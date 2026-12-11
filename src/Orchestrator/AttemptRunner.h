@@ -123,6 +123,7 @@ private:
     bool _progressFighting{false};
     std::set<ObjectGuid> _progressSeen;   // creatures that fought the group in this attempt
     std::set<ObjectGuid> _progressFoes;   // alive and fighting the group at the last sample
+    bool _progressKilled{false};          // one of them died since the last sample
     ObjectGuid _progressVictim;           // the tank's victim, and the lowest health it was seen at
     uint32 _progressVictimLow{0};
     bool SampleContentProgress(RunContext& ctx, Player* tank, float progress, bool fighting);
