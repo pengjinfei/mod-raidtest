@@ -1,0 +1,26 @@
+# Heroic Halls of Reflection, full run from the entrance (ilvl 200 tier, all bots).
+# Route: mod-playerbots data/dungeon-routes/668-halls-of-reflection.route (Jaina's intro gossip, the ten spirit
+# waves with Falric and Marwyn, the Frostsworn General, the Lich King confrontation and the escape).
+# No fixture: the intro is played in full (the skip option needs quest 24500, which the bots do not have).
+# Done when the escape completes: BossState 2 (DATA_LICH_KING) = DONE.
+[Scenario]
+MapId = 668
+BossEntry = 36954
+BossSpawnMode = script
+PartySize = 5
+DungeonDifficulty = heroic
+Strategy = wotlk-hor
+RosterFile = "mod-raidtest-roster-heroic5gear-n5talents-v2.conf"
+GearProfile = none
+DungeonRun = 1
+KillOnBossState = 2
+PreparationX = 5239.0
+PreparationY = 1932.6
+PreparationZ = 707.7
+PreparationO = 0.84
+EngageX = 5239.0
+EngageY = 1932.6
+EngageZ = 707.7
+EngageO = 0.84
+TimeoutSeconds = 3600
+EngageTrigger = pull
