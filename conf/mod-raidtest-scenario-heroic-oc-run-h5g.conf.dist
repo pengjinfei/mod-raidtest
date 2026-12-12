@@ -1,0 +1,25 @@
+# Heroic Oculus full run (all-bot), home-mbp 2026-12-12: from the entrance (areatrigger 5246 lands here) along the
+# route 578-the-oculus.route. Drake spells only hit Ring Captains/Guardians, Ley-Whelps and Eregos: Drakos, the
+# constructs, Ring-Lords, Varos and Urom are fought on foot, and the route's fly items carry the group between platforms
+# on drakes (essences granted once Drakos is dead); Eregos is fought mounted. The instance keeps no boss states (no SetBossNumber): progress is its
+# GetData 0..3 = Drakos, Varos, Urom, Eregos; a kill is Eregos done.
+[Scenario]
+MapId = 578
+BossEntry = 27656
+PartySize = 5
+DungeonDifficulty = heroic
+Strategy = wotlk-occ
+RosterFile = "mod-raidtest-roster-heroic5gear-n5talents-v2.conf"
+GearProfile = none
+DungeonRun = 1
+KillOnInstanceData = 3:3
+PreparationX = 1055.9
+PreparationY = 986.9
+PreparationZ = 361.1
+PreparationO = 5.745
+EngageX = 1055.9
+EngageY = 986.9
+EngageZ = 361.1
+EngageO = 5.745
+TimeoutSeconds = 5400
+EngageTrigger = pull
