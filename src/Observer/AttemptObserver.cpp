@@ -1,4 +1,5 @@
 #include "AttemptObserver.h"
+#include "AreaDefines.h"
 #include "CombatEventBus.h"
 #include "DynamicObject.h"
 #include "SpellAuras.h"
@@ -315,6 +316,12 @@ void AttemptObserver::SampleState(RunContext& ctx)
             {
                 if (!member || !member->IsInWorld())
                     continue;
+
+                // The rider's health cannot tell a dead Oculus drake from a voluntary dismount.
+                Unit* const drake = member->GetMapId() == MAP_THE_OCULUS ? member->GetVehicleBase() : nullptr;
+                if (drake)
+                    CombatEventBus::instance().TrackUnit(drake->GetGUID());
+
                 std::list<Unit*> nearby;
                 UnitInRangeCheck check{member, kUnitSampleRange};
                 Acore::UnitListSearcher<UnitInRangeCheck> searcher(member, nearby, check);
@@ -322,13 +329,15 @@ void AttemptObserver::SampleState(RunContext& ctx)
                 for (Unit* unit : nearby)
                 {
                     Creature* creature = unit ? unit->ToCreature() : nullptr;
-                    if (!creature || creature->IsTotem() || creature->GetCharmerOrOwnerGUID().IsPlayer() ||
+                    if (!creature || creature->IsTotem() ||
+                        (creature != drake && creature->GetCharmerOrOwnerGUID().IsPlayer()) ||
                         aliveNow.contains(creature->GetGUID()))
                         continue;
                     bool const alive = creature->IsAlive();
                     // invisible trigger NPCs often carry a boss's ground effect as an aura: sampled for it
                     bool const auraTrigger = alive && creature->IsTrigger() && !creature->GetAppliedAuras().empty();
-                    if (alive ? !creature->IsInCombat() && !creature->IsHostileTo(member) && !auraTrigger
+                    if (alive ? creature != drake && !creature->IsInCombat() && !creature->IsHostileTo(member) &&
+                                    !auraTrigger
                               : !_sampledUnits.contains(creature->GetGUID()))
                         continue;
                     if (alive)
@@ -366,13 +375,19 @@ void AttemptObserver::SampleState(RunContext& ctx)
                         creature->GetOrientation(), creature->GetHealth(), creature->GetMaxHealth(), alive,
                         creature->IsInCombat(), creature->IsHostileTo(member),
                         spell && spell->m_spellInfo ? spell->m_spellInfo->Id : 0, threat);
+                    if (creature == drake)
+                        sample.detail += Acore::StringFormat(" rider={}", member->GetGUID().GetCounter());
+
                     CombatEventBus::instance().Push(sample);
                 }
             }
             for (ObjectGuid const& guid : aliveNow)
                 _sampledUnits.insert(guid);
             // a unit out of range or dead starts over: its auras are reported afresh when it is sampled again
-            std::erase_if(_auraState, [&](auto const& kv) { return kv.first.IsCreature() && !aliveNow.contains(kv.first); });
+            std::erase_if(_auraState, [&](auto const& kv)
+            {
+                return kv.first.IsCreatureOrVehicle() && !aliveNow.contains(kv.first);
+            });
 
             // ground effects (spell dynamic objects: consecration, blizzard, a boss's pool), each once a second
             std::unordered_set<ObjectGuid> aoeSeen;
