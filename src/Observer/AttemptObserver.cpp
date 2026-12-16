@@ -846,12 +846,13 @@ AttemptResult AttemptObserver::Tick(RunContext& ctx, uint32 diff)
                 state.target = target->GetGUID();
             state.value = static_cast<int32>(member->GetMapId());
             state.detail = Acore::StringFormat(
-                "tank_state:engine={} combat={} alive={} hp={} victim={} melee={} select={} moving={} tank={} mt={} explicit={} entry={}",
+                "tank_state:engine={} combat={} alive={} hp={} victim={} melee={} select={} moving={} tank={} mt={} "
+                "explicit={} entry={} orientation={:.4f}",
                 uint32(ai->GetState()), member->IsInCombat(), member->IsAlive(), member->GetHealth(),
                 victim ? victim->GetGUID().GetCounter() : 0,
                 member->HasUnitState(UNIT_STATE_MELEE_ATTACKING), member->GetTarget().GetCounter(),
                 member->isMoving(), ai->IsTank(member), ai->IsMainTank(member), ai->IsExplicitMainTank(member),
-                target && target->IsCreature() ? target->GetEntry() : 0);
+                target && target->IsCreature() ? target->GetEntry() : 0, member->GetOrientation());
             CombatEventBus::instance().Push(state);
 
             if (ctx.boss && member->GetMap() == ctx.boss->GetMap())
